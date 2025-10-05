@@ -9,6 +9,7 @@ import ServicesPage from './pages/ServicesPage';
 import PlaybooksPage from './pages/PlaybooksPage';
 import TermsOfServicePage from './pages/TermsOfServicePage';
 import PrivacyPolicyPage from './pages/PrivacyPolicyPage';
+import AIAgentPage from './pages/AIAgentPage';
 import FloatingNavbar from './components/FloatingNavbar';
 
 function AppContent() {
@@ -24,7 +25,8 @@ function AppContent() {
         transition={{ duration: 0.5 }}
       >
         <Routes>
-          <Route path="/" element={<LandingPage />} />
+          <Route path="/" element={<AIAgentPage />} />
+          <Route path="/home" element={<LandingPage />} />
           <Route path="/jobs" element={<JobsPage />} />
           <Route path="/hire" element={<HirePage />} />
           <Route path="/partner" element={<PartnerPage />} />
@@ -33,6 +35,7 @@ function AppContent() {
             <Route path="/playbooks" element={<PlaybooksPage />} />
             <Route path="/terms" element={<TermsOfServicePage />} />
             <Route path="/privacy" element={<PrivacyPolicyPage />} />
+            <Route path="/agent" element={<AIAgentPage />} />
         </Routes>
       </motion.div>
     </div>

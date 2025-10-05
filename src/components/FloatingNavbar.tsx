@@ -30,10 +30,10 @@ const FloatingNavbar = () => {
   }, [lastScrollY]);
 
   const navItems = [
-    { path: '/', label: 'Home', icon: Home },
-    { path: '/#our-story', label: 'Our Story', icon: BookOpen },
-    { path: '/#services', label: 'Services', icon: Settings },
-    { path: '/#pricing', label: 'Pricing', icon: Briefcase },
+    { path: '/', label: 'AI Agent', icon: Rocket },
+    { path: '/home#our-story', label: 'Our Story', icon: BookOpen },
+    { path: '/home#services', label: 'Services', icon: Settings },
+    { path: '/home#pricing', label: 'Pricing', icon: Briefcase },
     { path: '/playbooks', label: 'Playbooks', icon: BookOpen },
     { path: '/contact', label: 'Contact', icon: Phone },
   ];

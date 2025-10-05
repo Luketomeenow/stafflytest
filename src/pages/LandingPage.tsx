@@ -186,7 +186,7 @@ const LandingPage = () => {
             <div className="absolute bottom-0 right-0 w-96 h-96 bg-gradient-to-tl from-purple-100/20 to-transparent rounded-full blur-3xl"></div>
           </div>
 
-          <div className="container-wide relative z-15 pt-[1500px] pb-10">
+          <div className="container-wide relative z-15 pt-20 pb-10">
             <div className="max-w-10xl mx-auto text-center">
               {/* Main Content */}
               {/* Hero Text */}
@@ -194,7 +194,7 @@ const LandingPage = () => {
                 variants={staggerContainer}
                 initial="initial"
                 animate="animate"
-                className="text-center mt-40"
+                className="text-center mt-10"
               >
                 {/* Main Headline */}
                 <div className="mb-8">

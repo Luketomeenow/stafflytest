@@ -100,10 +100,12 @@ const FullScreenChatbot: React.FC<FullScreenChatbotProps> = ({ autoOpen = false 
   const inputRef = useRef<HTMLInputElement>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);
   
-  // Handle autoOpen prop
+  // Handle autoOpen prop: default false so the page starts at the landing view
   useEffect(() => {
     if (autoOpen) {
       setIsFullScreen(true);
+    } else {
+      setIsFullScreen(false);
     }
   }, [autoOpen]);
   
