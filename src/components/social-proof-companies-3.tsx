@@ -21,7 +21,8 @@ export function Companies() {
                 <img
                   key={idx}
                   src={logo}
-                  className="mx-10 h-10 w-auto opacity-90"
+                  className="mx-10 h-10 w-auto"
+                  style={{ filter: 'grayscale(1) brightness(0.2) contrast(1)' }}
                   alt="Trusted brand logo"
                 />
               ))}

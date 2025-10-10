@@ -11,8 +11,12 @@ interface ChatResponse {
 
 export const sendChatMessage = async (request: ChatRequest): Promise<ChatResponse> => {
   try {
-    // Use Vite proxy to avoid CORS issues
-    const response = await fetch('/api/openai/v1/chat/completions', {
+    // Use Vite proxy in dev, direct OpenAI in prod
+    const apiUrl = import.meta.env.DEV
+      ? '/api/openai/v1/chat/completions'
+      : 'https://api.openai.com/v1/chat/completions'
+
+    const response = await fetch(apiUrl, {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${request.apiKey}`,
@@ -46,8 +50,17 @@ export const sendChatMessage = async (request: ChatRequest): Promise<ChatRespons
     });
 
     if (!response.ok) {
-      const errorData = await response.json();
-      throw new Error(errorData.error?.message || 'Failed to get response from OpenAI');
+      let details = ''
+      const contentType = response.headers.get('content-type') || ''
+      try {
+        if (contentType.includes('application/json')) {
+          const errorData = await response.json()
+          details = errorData.error?.message || JSON.stringify(errorData)
+        } else {
+          details = await response.text()
+        }
+      } catch {}
+      throw new Error(`OpenAI request failed (${response.status} ${response.statusText})${details ? ` - ${details}` : ''}`)
     }
 
     const data = await response.json();

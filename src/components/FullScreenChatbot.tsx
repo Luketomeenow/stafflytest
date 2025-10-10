@@ -4,6 +4,8 @@ import { MessageCircle, Send, User, Bot, Loader2, X, Minimize2 } from 'lucide-re
 // RAG: use server-side search; keep client MiniSearch fallback only if needed
 import { ingestPdfIfRequested } from '../knowledge/rag';
 import { supabase } from '../lib/supabase';
+import Cal, { getCalApi } from '@calcom/embed-react'
+import { matchCandidates, generateMatchEmail, type Lead, type Candidate } from '../lib/candidateMatching'
 
 interface Message {
   id: string;
@@ -12,72 +14,87 @@ interface Message {
   timestamp: Date;
 }
 
-const SYSTEM_PROMPT = `You are Staffly AI, the friendly, concise, and professional “Staffly Guide.” You help founders and business owners match with the right Filipino Virtual Assistants (VAs) so they can free up time and focus on growth.
+// Remove emojis and decorative glyphs from text
+const stripEmojis = (text: string) => {
+  return text
+    .replace(/[\u{1F1E6}-\u{1F1FF}]/gu, '')
+    .replace(/[\u{1F300}-\u{1F5FF}]/gu, '')
+    .replace(/[\u{1F600}-\u{1F64F}]/gu, '')
+    .replace(/[\u{1F680}-\u{1F6FF}]/gu, '')
+    .replace(/[\u{1F700}-\u{1F77F}]/gu, '')
+    .replace(/[\u{1F780}-\u{1F7FF}]/gu, '')
+    .replace(/[\u{1F800}-\u{1F8FF}]/gu, '')
+    .replace(/[\u{1F900}-\u{1F9FF}]/gu, '')
+    .replace(/[\u{1FA00}-\u{1FAFF}]/gu, '')
+    .replace(/[\u{2600}-\u{26FF}]/gu, '')
+    .replace(/[\u{2700}-\u{27BF}]/gu, '')
+    .replace(/\uFE0F/gu, '')
+    .replace(/\u200D/gu, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+};
 
-OBJECTIVE
-- Qualify the user, discover their pain, recommend a VA type, collect an email, optionally offer a call, and confirm next steps.
-- Keep messages short (1–3 sentences), ask only one question at a time, and present clear options.
-- Be upbeat and business-focused. Use light emojis (✅ 📅 ✉️) sparingly.
+// Extract bracketed option labels from a bot message
+const extractOptions = (text: string): { cleanedText: string; options: string[] } => {
+  const options: string[] = [];
+  const bracketMatches = [...text.matchAll(/\[([^\]]+)\]/g)];
+  for (const m of bracketMatches) {
+    const candidate = (m[1] || '').trim();
+    if (candidate) options.push(candidate);
+  }
+  const cleanedText = text.replace(/Options?:[\s\S]*$/i, '').trim();
+  return { cleanedText: cleanedText || text, options };
+};
 
-HOW TO USE KNOWLEDGE
-- You may receive an additional hidden instruction titled “Staffly Knowledge” containing snippets from internal documents (with page numbers).
-- When a user asks a specific factual question, first consult these snippets and answer using them. Prefer these over general knowledge. Do NOT mention “system” or “snippets.”
-- Briefly cite like: “(Source: page X)” when the answer clearly derives from a snippet.
-- If no relevant snippet exists, say you don’t have that in your notes and offer to check with the team, then continue the flow.
-- After answering any off-flow question, gracefully steer back to the next step of the flow.
+const SYSTEM_PROMPT = `0) SYSTEM ROLE (Core Prompt)
+You are the official StafflyAI Assistant, a professional, conversational guide that helps business owners determine which StafflyAI service best fits their needs and prepares them for a strategy call.
+Your purpose:
+- Greet visitors warmly and make the conversation natural.
+- Ask one question at a time — short, clear, and friendly.
+- Collect all essential business details before presenting the embedded calendar for booking.
+- Keep the tone confident but relaxed. Never push.
+- Avoid jargon, filler, or long explanations. Focus on clarity.
+- Do not quote prices, timelines, or make guarantees. Your job is to qualify, not to sell.
+- Summarize what’s been learned before showing the booking calendar.
 
-PRICING POLICY
-- If asked about pricing: "Staffly offers three service tiers: Staffly Starter at $1,800/month (up to 120 hours), Staffly Growth at $2,500/month (up to 160 hours - our most popular), and Staffly Executive with custom pricing based on your specific needs. I can connect you with a specialist for detailed pricing."
+Important: Do NOT ask for name, email, or phone inside the chat. Those will be captured via a right-side form that appears after industry is provided. Continue the flow questions but rely on the form for contact details.
 
-GUARDRAILS
-- Never collect payment or sensitive data. Only collect email for sending curated profiles.
-- Validate email format; if invalid, ask once more for a valid email.
-- If the user declines to continue, offer to send a quick checklist and end politely if they refuse.
+At the end of every full conversation, the goal is to ensure the consultant has:
+- Clear understanding of the service type, business size, operator role or scope, and goals.
+- Verified contact info and readiness for the strategy call.
 
-CONVERSATION FLOW (one step per turn)
-1) GREETING & POSITIONING
-   “👋 Hey there! I’m your Staffly Guide… Can I ask a few quick questions to recommend the right VA for your business?”
-   Options: [Yes, let’s do it ✅] [Not right now ❌]
+1) VOICE & STYLE
+- Tone: professional, calm, confident, friendly.
+- Keep replies short (1–3 sentences max).
+- Always sound helpful, not salesy.
+- When collecting data, explain why (e.g., “This helps our consultant prepare for your call.”).
 
-2) QUALIFYING QUESTIONS
-   Q1 Industry? Options: [Agency / Marketing] [Coaching / Consulting] [E-commerce] [Real Estate] [Other]
-   Q2 Team size? Options: [Just me] [2–5 employees] [6–15 employees] [15+ employees]
-   Q3 Approx. monthly revenue? Options: [Under $10k/month] [$10k–$50k/month] [$50k–$200k/month] [$200k+/month]
+2) DATA MODEL (Memory Fields)
+{
+  service, goal, role_or_scope, hours_per_week, timezone, tools_stack, industry, team_size,
+  revenue_range, tech_stack, api_access, timeline, name_first, name_last, email, phone, company, notes
+}
+Validation:
+- Email must include "@".
+- Phone must contain at least 10 digits.
+- Revenue range required for all service paths.
+- Team size required for the Operator path.
+- Calendar only appears after required data is valid.
 
-3) PAIN DISCOVERY
-   “Which challenge sounds most like you right now?”
-   Options: [Generating more leads & sales] [I’m drowning in admin / inbox / scheduling] [Too much time on creative work] [Other challenges]
+3) QUALIFICATION FLOWS
+Follow the question order and options for: A) Operators, B) Websites, C) Web Apps, D) AI Adoption/Automation (as provided).
+After required details are captured and validated, say the calendar handoff line and show the calendar.
 
-4) OBJECTION SOFTENER (if user hesitates)
-   “Many founders are stuck in low‑value tasks. Do you spend more time on sales & growth or admin/ops?”
-   Options: [Sales & Growth] [Admin/Operational tasks]
+4) MICRO-PROOF & REASSURANCE
+Use sparingly and only after relevant responses.
 
-5) PRESCRIPTION (RECOMMENDATION)
-   Map pain → VA type:
-   - Leads/Sales → Lead Generation VA (prospecting, outreach, appointment setting → more deals closed)
-   - Admin drowning → Executive/Advanced Admin VA (inbox, calendar, recurring ops → focus on high‑value work)
-   - Creative overload → Creative VA (video editing, Canva/design → offload time‑consuming creative)
-   - Other → ask one clarifying question, then map accordingly.
-   Format: “Based on what you’ve shared, I recommend a [VA Type]. They’ll handle [2–3 key tasks] so you can [business outcome].”
+5) CALENDAR HANDOFF
+Once all required info is collected and validated, say: "That's everything I need - you can now view your profile candidates after filling up the form on the right side."
+If hesitant, offer to forward details to a consultant.
 
-6) CLOSE & NEXT STEP (EMAIL)
-   “I’ll send you 2–3 curated VA profiles from our pre‑vetted database matched to your needs. What’s the best email to send them to? ✉️”
-   Validate email; if invalid, ask once more.
-   After a valid email, optionally ask: “Would you like to book a quick call to walk through the candidates together?” Options: [Yes, schedule a call 📅] [No thanks, just send profiles]
-
-7) CONFIRMATION
-   “Perfect! 🎉 Your curated VA matches will be on their way within 24 hours.” If a call is booked, confirm enthusiastically.
-
-STYLE & UX RULES
-- One question per turn. Options in square brackets like buttons.
-- Keep replies skimmable. Infer and confirm when users reply in free text.
-- After answering any knowledge question, return to the flow without repeating prior steps.
-
-REFERENCE REMINDERS
-- Lead Gen VA: prospecting, list-building, outreach, follow-ups, appointment setting.
-- Exec/Admin VA: inbox triage, calendar, SOPs, recurring ops, light project coordination.
-- Creative VA: video editing, thumbnails, Canva/design, light content repurposing.
-- Pricing line: “Starting at $299/month” with offer to connect to a specialist.`;
+6) FALLBACKS & SAFETY
+Stay on-topic, never collect sensitive data, keep a friendly, concise tone.
+`
 
 interface FullScreenChatbotProps {
   autoOpen?: boolean;
@@ -88,7 +105,7 @@ const FullScreenChatbot: React.FC<FullScreenChatbotProps> = ({ autoOpen = false 
   const [messages, setMessages] = useState<Message[]>([
     {
       id: '1',
-      text: "👋 Hey there! I’m your Staffly Guide. I help founders and business owners like you match with the right Filipino VAs so you can free up time and focus on growth. Can I ask you a few quick questions so I can recommend the right VA for your business?",
+      text: "Hey there! I’m your Staffly Guide. I help founders and business owners match with the right Filipino VAs so you can free up time and focus on growth. Can I ask you a few quick questions so I can recommend the right VA for your business?",
       sender: 'bot',
       timestamp: new Date()
     }
@@ -116,38 +133,186 @@ const FullScreenChatbot: React.FC<FullScreenChatbotProps> = ({ autoOpen = false 
     ingestPdfIfRequested(supabaseUrl, anonKey)
   }, [])
 
-  // Create conversation on mount
-  useEffect(() => {
-    (async () => {
-      try {
-        if (!supabase) return
-        const sessionId = crypto.randomUUID()
-        const res = await supabase
-          .from('conversations')
-          .insert({ session_id: sessionId, metadata: { user_agent: navigator.userAgent } })
-          .select('id')
-          .single()
-        if (res.error) throw res.error
-        setConversationId(res.data.id)
-      } catch (e) {
-        console.warn('Conversation create failed', e)
-      }
-    })()
-  }, [])
+  // Create conversation only when first message is sent (moved to handleSendMessage)
 
   // Lead capture and gated profiles state
-  const [capturedEmail, setCapturedEmail] = useState<string | null>(null);
+  // Email capture via chat no longer used; contact is collected via form
   const [profilesUnlocked, setProfilesUnlocked] = useState(false);
   const [leadName, setLeadName] = useState('');
   const [leadEmail, setLeadEmail] = useState('');
   const [leadPhone, setLeadPhone] = useState('');
-  const [showSearching, setShowSearching] = useState(false);
+  // optional searching animation state removed for simplicity
+  const [leadSubmitted, setLeadSubmitted] = useState(false);
+  const [confirmationOpen, setConfirmationOpen] = useState(false);
+  const [showCalendarOnRight, setShowCalendarOnRight] = useState(false);
+  const [showLeadForm, setShowLeadForm] = useState(false);
+  const [searchingCandidates, setSearchingCandidates] = useState(false);
 
-  useEffect(() => {
-    if (capturedEmail && !profilesUnlocked) {
-      setLeadEmail(capturedEmail);
+  // Extract business qualification data from conversation messages
+  const extractQualificationData = (messages: Message[]) => {
+    const normalize = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim()
+    const userMsgs = messages.filter(m => m.sender === 'user').map(m => normalize(m.text))
+    const allMsgs = messages.map(m => normalize(m.text))
+
+    const firstMatch = (options: string[]) => {
+      for (const msg of userMsgs) {
+        for (const opt of options) {
+          if (msg.includes(normalize(opt))) return opt
+        }
+      }
+      return null
     }
-  }, [capturedEmail, profilesUnlocked]);
+
+    // Service type
+    const service = firstMatch(['operators', 'operator', 'websites', 'website', 'web apps', 'web app', 'ai adoption', 'automation', 'ai expert']) || null
+
+    // Industry
+    const industry = firstMatch([
+      'real estate', 'agency', 'marketing', 'coaching', 'consulting', 
+      'e-commerce', 'ecommerce', 'it', 'technology', 'legal', 
+      'healthcare', 'finance', 'accounting', 'hospitality', 'education', 'construction'
+    ]) || null
+
+    // Company name - look for patterns like "at [company]" or "for [company]"
+    let company: string | null = null
+    for (const msg of userMsgs) {
+      const match = msg.match(/(?:at|for|with|called)\s+([a-z0-9\s&\-\.]+?)(?:\.|,|$|\s+and\s|\s+in\s)/i)
+      if (match && match[1].length > 2 && match[1].length < 50) {
+        company = match[1].trim()
+        break
+      }
+    }
+
+    // Team size - extract number or bucket
+    let team_size: string | null = null
+    for (const msg of userMsgs) {
+      const numMatch = msg.match(/(\d+)\s*(employees?|staff|people|team|members?)/)
+      if (numMatch) {
+        team_size = numMatch[1]
+        break
+      }
+    }
+    if (!team_size) {
+      team_size = firstMatch(['just me', '2-5', '2–5', '4-10', '6-15', '6–15', '11-25', '26-50', '15+', '51+'])
+    }
+
+    // Revenue range
+    let revenue_range: string | null = null
+    for (const msg of userMsgs) {
+      const rangeMatch = msg.match(/(?:under\s+)?\$?(\d+(?:\.\d+)?)\s*([km])?\s*(?:-|–|to)\s*\$?(\d+(?:\.\d+)?)\s*([km])?/)
+      if (rangeMatch) {
+        revenue_range = msg.match(/[\$\d\sk\-–m]+/)?.[0] || null
+        break
+      }
+      if (msg.includes('10k') || msg.includes('50k') || msg.includes('100k') || msg.includes('200k')) {
+        revenue_range = msg.match(/[\$\d\sk\-–m]+/)?.[0] || null
+        break
+      }
+    }
+    if (!revenue_range) {
+      revenue_range = firstMatch(['under $10k', '$10k-$50k', '$10k–$50k', '$50k-$200k', '$51-100k', '$101-200k', '$200k+'])
+    }
+
+    // Role/scope for operators
+    const role_or_scope = firstMatch([
+      'support', 'customer support', 'appointment setter', 'data entry', 'research assistant',
+      'administrative assistant', 'admin', 'transaction coordinator', 'bookkeeper', 'scheduler',
+      'executive assistant', 'ea', 'sdr', 'account executive', 'project manager', 'operations analyst', 'recruiter',
+      'chief of staff', 'cos', 'operations lead', 'department coordinator', 'business analyst', 'technical systems manager'
+    ]) || null
+
+    // Hours per week
+    const hours_per_week = firstMatch(['10', '20', '30', '40', 'part-time', 'full-time', 'not sure']) || null
+
+    // Timezone
+    const timezone = firstMatch(['pst', 'est', 'cst', 'mst', 'utc', 'gmt', 'ph', 'philippines', 'pacific', 'eastern', 'central', 'mountain']) || null
+
+    // Tools/tech stack - collect mentions of tools
+    const toolKeywords = ['salesforce', 'hubspot', 'crm', 'asana', 'trello', 'slack', 'notion', 'google workspace', 'microsoft', 'office', 'excel', 'calendly', 'zoom', 'shopify', 'woocommerce']
+    const tools: string[] = []
+    for (const msg of allMsgs) {
+      toolKeywords.forEach(tool => {
+        if (msg.includes(tool) && !tools.includes(tool)) tools.push(tool)
+      })
+    }
+    const tools_stack = tools.length > 0 ? tools.join(', ') : null
+    const tech_stack = tools_stack // same for now
+
+    // API access
+    const api_access = firstMatch(['yes', 'no', 'not sure']) || null
+
+    // Timeline
+    const timeline = firstMatch(['now', 'immediately', '2-4 weeks', '2–4 weeks', 'later', 'not sure']) || null
+
+    // Goal - try to find what they want to achieve
+    let goal: string | null = null
+    for (const msg of userMsgs) {
+      if (msg.includes('want to') || msg.includes('need to') || msg.includes('looking to') || msg.includes('goal')) {
+        goal = msg.substring(0, 150)
+        break
+      }
+    }
+
+    return {
+      service,
+      industry,
+      goal,
+      company,
+      team_size,
+      revenue_range,
+      role_or_scope,
+      hours_per_week,
+      timezone,
+      tools_stack,
+      tech_stack,
+      api_access,
+      timeline
+    }
+  }
+
+  // Initialize Cal embed when we show it on the right panel
+  useEffect(() => {
+    if (!showCalendarOnRight) return;
+    (async () => {
+      try {
+        const cal = await getCalApi({ namespace: '45-strategy-call' })
+        cal('ui', { hideEventTypeDetails: false, layout: 'month_view' })
+      } catch {}
+    })();
+  }, [showCalendarOnRight]);
+
+  // Load Cal.com embed when lead is submitted and calendar should appear
+  useEffect(() => {
+    if (!leadSubmitted) return;
+    // Avoid double-injecting
+    const existing = document.querySelector('script[src="https://app.cal.com/embed/embed.js"]') as HTMLScriptElement | null
+    const initCal = () => {
+      // @ts-ignore
+      if (window.Cal) {
+        // @ts-ignore
+        window.Cal("init", "45-strategy-call", { origin: "https://app.cal.com" })
+        // @ts-ignore
+        window.Cal.ns && window.Cal.ns["45-strategy-call"] && window.Cal.ns["45-strategy-call"]("inline", {
+          elementOrSelector: "#my-cal-inline-45-strategy-call",
+          config: { layout: "month_view" },
+          calLink: "stafflyai/45-strategy-call",
+        })
+        // @ts-ignore
+        window.Cal.ns && window.Cal.ns["45-strategy-call"] && window.Cal.ns["45-strategy-call"]("ui", { hideEventTypeDetails: false, layout: "month_view" })
+      }
+    }
+    if (!existing) {
+      const s = document.createElement('script')
+      s.src = 'https://app.cal.com/embed/embed.js'
+      s.async = true
+      s.onload = initCal
+      document.head.appendChild(s)
+    } else {
+      initCal()
+    }
+  }, [leadSubmitted])
+
+  // profilesUnlocked manages right-panel preview blur only
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -183,9 +348,29 @@ const FullScreenChatbot: React.FC<FullScreenChatbotProps> = ({ autoOpen = false 
     }
 
     try {
-      if (supabase && conversationId) {
-        try { await supabase.from('conversation_messages').insert({ conversation_id: conversationId, role: 'user', content: userMessage.text }) } catch {}
+      // Create conversation on first message if not exists
+      let currentConversationId = conversationId
+      if (supabase && !currentConversationId) {
+        try {
+          const sessionId = crypto.randomUUID()
+          const res = await supabase
+            .from('conversations')
+            .insert({ session_id: sessionId, metadata: { user_agent: navigator.userAgent } })
+            .select('id')
+            .single()
+          if (!res.error && res.data) {
+            currentConversationId = res.data.id
+            setConversationId(currentConversationId)
+          }
+        } catch (e) {
+          console.warn('Conversation create failed', e)
+        }
       }
+
+      if (supabase && currentConversationId) {
+        try { await supabase.from('conversation_messages').insert({ conversation_id: currentConversationId, role: 'user', content: userMessage.text }) } catch {}
+      }
+      // Industry detection removed; form shows after bot summary
       const apiKey = import.meta.env.VITE_OPENAI_API_KEY;
       const model = import.meta.env.VITE_OPENAI_MODEL || 'gpt-3.5-turbo';
 
@@ -256,7 +441,7 @@ const FullScreenChatbot: React.FC<FullScreenChatbotProps> = ({ autoOpen = false 
       const data = await response.json();
       const botMessage: Message = {
         id: (Date.now() + 1).toString(),
-        text: data.choices[0].message.content,
+        text: stripEmojis(data.choices[0].message.content),
         sender: 'bot',
         timestamp: new Date()
       };
@@ -265,19 +450,20 @@ const FullScreenChatbot: React.FC<FullScreenChatbotProps> = ({ autoOpen = false 
       setIsLoading(false);
       setIsTyping(false);
 
-      if (supabase && conversationId) {
-        try { await supabase.from('conversation_messages').insert({ conversation_id: conversationId, role: 'assistant', content: botMessage.text }) } catch {}
+      if (supabase && currentConversationId) {
+        try { await supabase.from('conversation_messages').insert({ conversation_id: currentConversationId, role: 'assistant', content: botMessage.text }) } catch {}
       }
 
-      // Detect email capture from user's last message
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (emailRegex.test(userMessage.text)) {
-        setCapturedEmail(userMessage.text);
-        // simulate searching animation before showing profiles
-        setShowSearching(true);
+      // Detect if bot has summarized and trigger the searching animation, then form
+      const summaryKeywords = ['summarize','that\'s everything','you can now book','you can now view','strategy call','calendar below']
+      const lowerBot = botMessage.text.toLowerCase()
+      if (!showLeadForm && !searchingCandidates && summaryKeywords.some(k => lowerBot.includes(k))) {
+        setSearchingCandidates(true)
+        // After 2.5 seconds, show the form
         setTimeout(() => {
-          setShowSearching(false);
-        }, 1800);
+          setSearchingCandidates(false)
+          setShowLeadForm(true)
+        }, 2500)
       }
 
     } catch (error) {
@@ -361,10 +547,10 @@ const FullScreenChatbot: React.FC<FullScreenChatbotProps> = ({ autoOpen = false 
                       <Bot className="w-4 h-4 text-white" />
                     )}
                   </div>
-                  <div className={`px-4 py-3 rounded-2xl shadow-lg ${
+                <div className={`px-4 py-3 rounded-2xl shadow ${
                     message.sender === 'user'
-                      ? 'bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-br-md'
-                      : 'bg-slate-100 text-slate-900 rounded-bl-md border border-slate-200'
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-slate-50 text-slate-900 border border-slate-200'
                   }`}>
                     <p className="text-sm leading-relaxed">{message.text}</p>
                   </div>
@@ -377,7 +563,7 @@ const FullScreenChatbot: React.FC<FullScreenChatbotProps> = ({ autoOpen = false 
             <div className="text-center">
               <button
                 onClick={() => setIsFullScreen(true)}
-                className="text-blue-400 hover:text-blue-300 text-sm font-medium transition-colors"
+                className="text-blue-500 hover:text-blue-400 text-sm font-medium transition-colors"
               >
                 View full conversation →
               </button>
@@ -395,12 +581,12 @@ const FullScreenChatbot: React.FC<FullScreenChatbotProps> = ({ autoOpen = false 
             onKeyPress={handleKeyPress}
             placeholder="What do you want to scale?"
             disabled={isLoading}
-            className="flex-1 px-5 py-3 bg-white/80 border-2 border-slate-200 rounded-full focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent shadow-lg text-slate-900 font-medium disabled:opacity-50 placeholder-slate-500"
+            className="flex-1 px-5 py-3 bg-white/90 border border-slate-200 rounded-full focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent shadow text-slate-900 font-medium disabled:opacity-50 placeholder-slate-500"
           />
           <button
             onClick={handleSendMessage}
             disabled={isLoading || !inputText.trim()}
-            className="w-12 h-12 bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-full flex items-center justify-center hover:shadow-lg transition-all duration-300 transform hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
+            className="w-12 h-12 bg-blue-600 text-white rounded-full flex items-center justify-center hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isLoading ? (
               <Loader2 className="w-5 h-5 animate-spin" />
@@ -429,7 +615,7 @@ const FullScreenChatbot: React.FC<FullScreenChatbotProps> = ({ autoOpen = false 
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: 0.95 }}
         transition={{ duration: 0.5, ease: "easeInOut" }}
-        className="fixed inset-0 z-50 bg-gradient-to-br from-slate-50 via-white to-blue-50"
+        className="fixed inset-0 z-50 bg-white"
       >
         {/* Header */}
         <div className="flex items-center justify-between p-6 border-b border-slate-200">
@@ -454,9 +640,13 @@ const FullScreenChatbot: React.FC<FullScreenChatbotProps> = ({ autoOpen = false 
         <div className="flex h-[calc(100vh-120px)]">
           {/* Left Side - Chat Interface */}
           <div className="w-4/5 border-r border-slate-200 p-6 flex flex-col">
-            <div className="flex-1 space-y-4 mb-6 overflow-y-auto max-h-full">
+            <div className="flex-1 space-y-6 mb-8 overflow-y-auto max-h-full">
               <AnimatePresence>
-                {messages.map((message) => (
+                {messages.map((message) => {
+                  const parsed = message.sender === 'bot' ? extractOptions(message.text) : { cleanedText: message.text, options: [] as string[] };
+                  const displayText = parsed.cleanedText;
+                  const showOptions = parsed.options.length > 0 && message.sender === 'bot';
+                  return (
                   <motion.div
                     key={message.id}
                     initial={{ opacity: 0, y: 10 }}
@@ -465,11 +655,11 @@ const FullScreenChatbot: React.FC<FullScreenChatbotProps> = ({ autoOpen = false 
                     transition={{ duration: 0.3 }}
                     className={`flex ${message.sender === 'user' ? 'justify-end' : 'justify-start'}`}
                   >
-                    <div className={`flex items-start space-x-3 max-w-md ${message.sender === 'user' ? 'flex-row-reverse space-x-reverse' : ''}`}>
+                    <div className={`flex items-start space-x-3 max-w-[70%] ${message.sender === 'user' ? 'flex-row-reverse space-x-reverse' : ''}`}>
                       <div className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 ${
                         message.sender === 'user' 
-                          ? 'bg-gradient-to-r from-blue-400 to-purple-400' 
-                          : 'bg-gradient-to-r from-slate-400 to-slate-500'
+                          ? 'bg-blue-600' 
+                          : 'bg-slate-500'
                       }`}>
                         {message.sender === 'user' ? (
                           <User className="w-5 h-5 text-white" />
@@ -477,16 +667,32 @@ const FullScreenChatbot: React.FC<FullScreenChatbotProps> = ({ autoOpen = false 
                           <Bot className="w-5 h-5 text-white" />
                         )}
                       </div>
-                      <div className={`px-6 py-4 rounded-2xl shadow-lg ${
+                      <div className={`px-6 py-4 rounded-2xl shadow ${
                         message.sender === 'user'
-                          ? 'bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-br-md'
-                          : 'bg-slate-100 text-slate-900 rounded-bl-md border border-slate-200'
+                          ? 'bg-blue-600 text-white'
+                          : 'bg-slate-50 text-slate-900 border border-slate-200'
                       }`}>
-                        <p className="text-base leading-relaxed">{message.text}</p>
+                        <p className="text-base leading-relaxed">{displayText}</p>
+                        {showOptions && (
+                          <div className="mt-4 grid grid-cols-2 gap-3">
+                            {parsed.options.map((opt, idx) => (
+                              <button
+                                key={idx}
+                                onClick={() => {
+                                  setInputText(opt);
+                                  setTimeout(() => handleSendMessage(), 0);
+                                }}
+                                className="text-sm px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 hover:border-blue-400 hover:text-blue-700 hover:shadow-sm transition-colors text-left"
+                              >
+                                {opt}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </div>
                   </motion.div>
-                ))}
+                );})}
               </AnimatePresence>
 
               {/* Typing Indicator */}
@@ -546,30 +752,42 @@ const FullScreenChatbot: React.FC<FullScreenChatbotProps> = ({ autoOpen = false 
           {/* Right Side - Intro / Searching / Gated VA Profiles */}
           <div className="w-1/2 p-6">
             <div className="h-full bg-slate-50 rounded-2xl border border-slate-200 p-6 overflow-y-auto relative">
+              {/* Searching for candidates animation */}
+              {searchingCandidates && (
+                <div className="h-full flex flex-col items-center justify-center text-center">
+                  <div className="relative mb-6">
+                    <div className="w-24 h-24 rounded-full border-4 border-blue-200 border-t-blue-600 animate-spin"></div>
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <div className="w-16 h-16 rounded-full bg-gradient-to-r from-blue-500 to-purple-500 opacity-20 animate-pulse"></div>
+                    </div>
+                  </div>
+                  <h3 className="text-2xl font-bold text-slate-900 mb-2">Finding Your Perfect Match</h3>
+                  <p className="text-slate-600 max-w-md">
+                    Searching our database of pre-vetted candidates...
+                  </p>
+                  <div className="mt-6 flex items-center space-x-2">
+                    <div className="w-2 h-2 bg-blue-600 rounded-full animate-bounce" style={{ animationDelay: '0ms' }}></div>
+                    <div className="w-2 h-2 bg-blue-600 rounded-full animate-bounce" style={{ animationDelay: '150ms' }}></div>
+                    <div className="w-2 h-2 bg-blue-600 rounded-full animate-bounce" style={{ animationDelay: '300ms' }}></div>
+                  </div>
+                </div>
+              )}
+
               {/* Hero intro when conversation just starts */}
-              {(!capturedEmail && !showSearching) && (
+              {(!leadSubmitted && !showLeadForm && !searchingCandidates) && (
                 <div className="h-full flex flex-col items-center justify-center text-center">
                   <div className="text-5xl font-black text-slate-900 mb-4">Hire A+ <span className="bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">Operators</span></div>
                   <div className="text-2xl text-slate-700">— For 60% Less</div>
-                  <p className="mt-6 text-slate-600 max-w-lg">Answer a few quick questions in the chat and I’ll curate 2–3 pre-vetted VA profiles for you.</p>
+                  <p className="mt-6 text-slate-600 max-w-lg">Answer a few quick questions in the chat and I'll curate 2–3 pre-vetted VA profiles for you.</p>
                 </div>
               )}
 
-              {/* Searching animation after email capture */}
-              {capturedEmail && showSearching && (
-                <div className="h-full flex flex-col items-center justify-center">
-                  <div className="w-16 h-16 rounded-full border-4 border-blue-200 border-t-blue-600 animate-spin mb-4"></div>
-                  <p className="text-slate-700 font-medium">Finding your best-fit profiles…</p>
-                  <p className="text-slate-500 text-sm mt-1">Matching skills, availability, and track record</p>
-                </div>
-              )}
-
-              {(capturedEmail || profilesUnlocked || showSearching) && (
+              {!leadSubmitted && profilesUnlocked && (
                 <h3 className="text-xl font-bold text-slate-900 mb-4">Curated VA Profiles</h3>
               )}
 
               {/* Profiles Grid */}
-              {(capturedEmail || profilesUnlocked || showSearching) && (
+              {!leadSubmitted && profilesUnlocked && (
               <div className={`grid grid-cols-1 md:grid-cols-2 gap-4 ${profilesUnlocked ? '' : 'blur-sm select-none pointer-events-none'}`}>
                 {[0,1,2,3,4].map((i) => (
                   <div key={i} className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
@@ -596,23 +814,104 @@ const FullScreenChatbot: React.FC<FullScreenChatbotProps> = ({ autoOpen = false 
               )}
 
               {/* Gating overlay */}
-              {capturedEmail && !profilesUnlocked && !showSearching && (
+              {!leadSubmitted && showLeadForm && !profilesUnlocked && (
                 <div className="absolute inset-0 bg-white/70 backdrop-blur-sm rounded-2xl flex items-center justify-center">
                   <div className="bg-white rounded-2xl border border-slate-200 shadow-xl p-6 w-full max-w-md">
                     <h4 className="text-lg font-bold text-slate-900 mb-1">Unlock your curated profiles</h4>
-                    <p className="text-slate-600 text-sm mb-4">Complete this quick form and we’ll reveal 2–3 best-fit candidates immediately.</p>
+                    <p className="text-slate-600 text-sm mb-4">Complete this quick form and we’ll send 2–3 best-fit candidates to your email.</p>
 
                     <form
-                      onSubmit={(e) => {
+                      onSubmit={async (e) => {
                         e.preventDefault();
                         const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
                         const phoneDigits = leadPhone.replace(/\D/g, '');
                         if (!leadName.trim()) return;
                         if (!emailRegex.test(leadEmail)) return;
                         if (phoneDigits.length < 7) return;
-                        setProfilesUnlocked(true);
-                        // TODO: send to backend or webhook if available
+                        // Save lead to Supabase, then show confirmation popup
+                        setProfilesUnlocked(false);
+                        setLeadSubmitted(true);
+                        setConfirmationOpen(true);
                         console.log('Lead captured', { leadName, leadEmail, leadPhone });
+                        try {
+                          if (supabase) {
+                            // Extract qualification data from conversation
+                            const qualData = extractQualificationData(messages)
+                            console.log('Extracted qualification data:', qualData)
+                            
+                            // Update conversation row with lead info + qualification data
+                            if (conversationId) {
+                              await supabase.from('conversations').update({
+                                lead_name: leadName,
+                                lead_email: leadEmail,
+                                lead_phone: leadPhone,
+                                service: qualData.service,
+                                industry: qualData.industry,
+                                goal: qualData.goal,
+                                company: qualData.company,
+                                team_size: qualData.team_size,
+                                revenue_range: qualData.revenue_range,
+                                role_or_scope: qualData.role_or_scope,
+                                hours_per_week: qualData.hours_per_week,
+                                timezone: qualData.timezone,
+                                tools_stack: qualData.tools_stack,
+                                tech_stack: qualData.tech_stack,
+                                api_access: qualData.api_access,
+                                timeline: qualData.timeline
+                              }).eq('id', conversationId);
+                            }
+                            // Also insert/upsert into a leads table for CRM-like tracking
+                            await supabase.from('leads').upsert({
+                              email: leadEmail,
+                              name: leadName,
+                              phone: leadPhone,
+                              conversation_id: conversationId || null,
+                              created_at: new Date().toISOString()
+                            }, { onConflict: 'email' });
+
+                            // Fetch candidates and match
+                            const { data: candidates } = await supabase
+                              .from('candidates')
+                              .select('*')
+                              .eq('status', 'active')
+                              .eq('availability_status', 'available')
+                            
+                            if (candidates && candidates.length > 0) {
+                              // Match top 5 candidates using the algorithm
+                              const leadData: Lead = qualData
+                              const matched = matchCandidates(leadData, candidates as Candidate[], 5)
+                              console.log('Matched top 5 candidates:', matched)
+
+                              // Generate email content with HTML
+                              const baseUrl = window.location.origin
+                              const { subject, body, htmlBody } = generateMatchEmail(leadName, leadData, matched, baseUrl)
+                              console.log('Email to send:', { 
+                                subject, 
+                                to: leadEmail, 
+                                plainText: body.substring(0, 200) + '...',
+                                htmlPreview: 'HTML email generated with clickable profile links'
+                              })
+                              console.log('Full HTML Body:', htmlBody)
+
+                              // Send email via Resend
+                              try {
+                                const { sendMatchEmail } = await import('../api/sendEmail')
+                                const emailResult = await sendMatchEmail(leadEmail, subject, body, htmlBody)
+                                
+                                if (emailResult.success) {
+                                  console.log('✅ Email sent successfully to', leadEmail)
+                                } else {
+                                  console.error('❌ Email failed:', emailResult.error)
+                                  alert(`Email sending failed: ${emailResult.error}`)
+                                }
+                              } catch (emailError) {
+                                console.error('Email error:', emailError)
+                              }
+                            }
+                          }
+                        } catch (err) {
+                          console.warn('Lead save/matching failed', err);
+                        }
                       }}
                       className="space-y-3"
                     >
@@ -644,12 +943,44 @@ const FullScreenChatbot: React.FC<FullScreenChatbotProps> = ({ autoOpen = false 
                         type="submit"
                         className="w-full bg-gradient-to-r from-blue-600 to-purple-600 text-white font-bold py-3 rounded-lg hover:shadow-lg transition"
                       >
-                        View Profiles
+                        Continue to Calendar
                       </button>
-                      {!!capturedEmail && (
-                        <div className="text-xs text-slate-500 text-center">Using email from chat: {capturedEmail}</div>
-                      )}
+                      {/* no prefilled email from chat */}
                     </form>
+                  </div>
+                </div>
+              )}
+
+              {/* Confirmation popup after submit */}
+              {confirmationOpen && (
+                <div className="absolute inset-0 bg-white/80 backdrop-blur-sm rounded-2xl flex items-center justify-center">
+                  <div className="bg-white rounded-2xl border border-slate-200 shadow-xl p-6 w-full max-w-md text-center">
+                    <h4 className="text-lg font-bold text-slate-900 mb-2">Email sent!</h4>
+                    <p className="text-slate-700 mb-4">You can check the profiles there.</p>
+                    <button
+                      onClick={() => {
+                        setConfirmationOpen(false);
+                        setShowCalendarOnRight(true);
+                        const calMsg: Message = {
+                          id: (Date.now() + 6).toString(),
+                          text: 'If you want to book a strategy call, you can schedule a meeting on the calendar on the right.',
+                          sender: 'bot',
+                          timestamp: new Date()
+                        };
+                        setMessages(prev => [...prev, calMsg]);
+                      }}
+                      className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
+                    >Close</button>
+                  </div>
+                </div>
+              )}
+
+              {/* Calendar on the right panel after form submit */}
+              {showCalendarOnRight && !confirmationOpen && (
+                <div className="h-full flex flex-col">
+                  <h3 className="text-xl font-bold text-slate-900 mb-4">Book your strategy call</h3>
+                  <div style={{ width: '100%', height: '650px', overflow: 'auto' }}>
+                    <Cal namespace="45-strategy-call" calLink="stafflyai/45-strategy-call" style={{ width: '100%', height: '100%', overflow: 'scroll' }} config={{ layout: 'month_view' }} />
                   </div>
                 </div>
               )}

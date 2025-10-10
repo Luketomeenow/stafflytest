@@ -1,6 +1,5 @@
 // Removed FloatingNavbar in favor of Magic UI Header
 import FullScreenChatbot from '../components/FullScreenChatbot';
-import { StickyHeader } from '../components/header-1';
 import { Hero } from '../components/hero-1';
 import { Pricing } from '../components/pricing-1';
 import { Component as FAQ } from '../components/faq-4';
@@ -33,7 +32,6 @@ const AIAgentPage = () => {
 
   return (
     <div ref={containerRef as any} className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-blue-50">
-      <StickyHeader containerRef={containerRef as any} />
       <main className="pt-4">
         <Hero />
         <section id="chat" className="relative container mx-auto px-4 py-16">

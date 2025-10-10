@@ -10,6 +10,39 @@ interface Message {
   timestamp: Date;
 }
 
+// Remove emojis and decorative glyphs from text
+const stripEmojis = (text: string) => {
+  return text
+    .replace(/[\u{1F1E6}-\u{1F1FF}]/gu, '')
+    .replace(/[\u{1F300}-\u{1F5FF}]/gu, '')
+    .replace(/[\u{1F600}-\u{1F64F}]/gu, '')
+    .replace(/[\u{1F680}-\u{1F6FF}]/gu, '')
+    .replace(/[\u{1F700}-\u{1F77F}]/gu, '')
+    .replace(/[\u{1F780}-\u{1F7FF}]/gu, '')
+    .replace(/[\u{1F800}-\u{1F8FF}]/gu, '')
+    .replace(/[\u{1F900}-\u{1F9FF}]/gu, '')
+    .replace(/[\u{1FA00}-\u{1FAFF}]/gu, '')
+    .replace(/[\u{2600}-\u{26FF}]/gu, '')
+    .replace(/[\u{2700}-\u{27BF}]/gu, '')
+    .replace(/\uFE0F/gu, '')
+    .replace(/\u200D/gu, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+};
+
+// Extract bracketed option labels from a bot message
+const extractOptions = (text: string): { cleanedText: string; options: string[] } => {
+  const options: string[] = [];
+  const bracketMatches = [...text.matchAll(/\[([^\]]+)\]/g)];
+  for (const m of bracketMatches) {
+    const candidate = (m[1] || '').trim();
+    if (candidate) options.push(candidate);
+  }
+  // Remove trailing "Options: ..." section if present
+  const cleanedText = text.replace(/Options?:[\s\S]*$/i, '').trim();
+  return { cleanedText: cleanedText || text, options };
+};
+
 const AIChatbot: React.FC = () => {
   const [messages, setMessages] = useState<Message[]>([
     {
@@ -84,9 +117,10 @@ const AIChatbot: React.FC = () => {
       
       // Simulate typing delay for better UX
       setTimeout(() => {
+        const cleanText = stripEmojis(result.response);
         const botMessage: Message = {
           id: (Date.now() + 1).toString(),
-          text: result.response,
+          text: cleanText,
           sender: 'bot',
           timestamp: new Date()
         };
@@ -167,7 +201,7 @@ const AIChatbot: React.FC = () => {
       </div>
 
       {/* Chat Messages */}
-      <div ref={messagesContainerRef} className="space-y-4 mb-6 max-h-80 overflow-y-auto relative">
+      <div ref={messagesContainerRef} className="space-y-6 mb-8 max-h-80 overflow-y-auto relative">
         {/* Scroll to bottom button */}
         {showScrollButton && (
           <motion.button
@@ -183,7 +217,11 @@ const AIChatbot: React.FC = () => {
           </motion.button>
         )}
         <AnimatePresence>
-          {messages.map((message) => (
+          {messages.map((message) => {
+            const parsed = message.sender === 'bot' ? extractOptions(message.text) : { cleanedText: message.text, options: [] as string[] };
+            const displayText = parsed.cleanedText;
+            const showOptions = parsed.options.length > 0 && message.sender === 'bot';
+            return (
             <motion.div
               key={message.id}
               initial={{ opacity: 0, y: 10 }}
@@ -192,11 +230,11 @@ const AIChatbot: React.FC = () => {
               transition={{ duration: 0.3 }}
               className={`flex ${message.sender === 'user' ? 'justify-end' : 'justify-start'}`}
             >
-              <div className={`flex items-start space-x-2 max-w-xs ${message.sender === 'user' ? 'flex-row-reverse space-x-reverse' : ''}`}>
+              <div className={`flex items-start space-x-2 max-w-[80%] ${message.sender === 'user' ? 'flex-row-reverse space-x-reverse' : ''}`}>
                 <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${
                   message.sender === 'user' 
-                    ? 'bg-gradient-to-r from-blue-500 to-blue-600' 
-                    : 'bg-gradient-to-r from-gray-400 to-gray-500'
+                    ? 'bg-blue-600' 
+                    : 'bg-gray-500'
                 }`}>
                   {message.sender === 'user' ? (
                     <User className="w-4 h-4 text-white" />
@@ -204,16 +242,29 @@ const AIChatbot: React.FC = () => {
                     <Bot className="w-4 h-4 text-white" />
                   )}
                 </div>
-                <div className={`px-4 py-3 rounded-2xl shadow-lg ${
+                <div className={`px-4 py-3 rounded-2xl shadow ${
                   message.sender === 'user'
-                    ? 'bg-gradient-to-r from-blue-500 to-blue-600 text-white rounded-br-md'
-                    : 'bg-gray-100 text-gray-800 rounded-bl-md'
+                    ? 'bg-blue-600 text-white'
+                    : 'bg-gray-50 border border-gray-200 text-gray-800'
                 }`}>
-                  <p className="text-sm leading-relaxed">{message.text}</p>
+                  <p className="text-sm leading-relaxed">{displayText}</p>
+                  {showOptions && (
+                    <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {parsed.options.map((opt, idx) => (
+                        <button
+                          key={idx}
+                          onClick={() => handleQuickResponse(opt)}
+                          className="text-sm px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-700 hover:border-blue-400 hover:text-blue-700 hover:shadow-sm transition-colors"
+                        >
+                          {opt}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             </motion.div>
-          ))}
+          );})}
         </AnimatePresence>
 
         {/* Typing Indicator */}

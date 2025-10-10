@@ -8,32 +8,26 @@ export function useScrollY(containerRef: React.RefObject<HTMLElement | null>) {
 
   useEffect(() => {
     const handleScroll = () => {
-      if (containerRef.current) {
-        const currentScrollY = containerRef.current.scrollTop
-        setScrollY(currentScrollY)
-        
-        // Determine scroll direction
-        if (currentScrollY > lastScrollY && currentScrollY > 100) {
-          setScrollDirection('down')
-        } else if (currentScrollY < lastScrollY) {
-          setScrollDirection('up')
-        }
-        
-        setLastScrollY(currentScrollY)
+      // Use window scroll instead of container scroll
+      const currentScrollY = window.scrollY || document.documentElement.scrollTop
+      setScrollY(currentScrollY)
+      
+      // Determine scroll direction
+      if (currentScrollY > lastScrollY && currentScrollY > 100) {
+        setScrollDirection('down')
+      } else if (currentScrollY < lastScrollY) {
+        setScrollDirection('up')
       }
+      
+      setLastScrollY(currentScrollY)
     }
 
-    const container = containerRef.current
-    if (container) {
-      container.addEventListener("scroll", handleScroll)
-    }
+    window.addEventListener("scroll", handleScroll)
 
     return () => {
-      if (container) {
-        container.removeEventListener("scroll", handleScroll)
-      }
+      window.removeEventListener("scroll", handleScroll)
     }
-  }, [containerRef, lastScrollY])
+  }, [lastScrollY])
 
   return { scrollY, scrollDirection }
 }
@@ -50,7 +44,6 @@ export function StickyHeader({
 
   const navLinks = useMemo(
     () => [
-      { id: 1, label: "AI Agent", link: "/" },
       { id: 2, label: "Our Story", link: "/#our-story" },
       { id: 3, label: "Services", link: "/services" },
       { id: 4, label: "Pricing", link: "/#pricing" },
@@ -140,7 +133,7 @@ export function StickyHeader({
                   >
                     <li>
                       <a
-                        href="/hire"
+                        href="/#chat"
                         className="bg-blue-600 text-white relative inline-flex w-fit items-center justify-center gap-x-1.5 overflow-hidden rounded-full px-4 py-1.5 outline-none shadow-sm hover:bg-blue-700"
                       >
                         Start Scaling
@@ -161,7 +154,7 @@ export function StickyHeader({
           }}
           transition={{ duration: 0.15 }}
         >
-          <a href="/hire" className="text-sm font-medium text-slate-700 hover:text-slate-900">Start Scaling</a>
+          <a href="/#chat" className="text-sm font-medium text-slate-700 hover:text-slate-900">Start Scaling</a>
         </motion.div>
         <MotionConfig transition={{ duration: 0.3, ease: "easeInOut" }}>
           <motion.button

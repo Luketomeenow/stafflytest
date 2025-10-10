@@ -232,6 +232,52 @@ const JobsPage = () => {
           </div>
         </section>
 
+        {/* Open Positions Section */}
+        <section className="py-16 px-4 sm:px-6 lg:px-8">
+          <div className="max-w-7xl mx-auto">
+            <motion.div
+              initial={{ opacity: 0, y: 30 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.6 }}
+              viewport={{ once: true }}
+              className="text-center mb-12"
+            >
+              <h2 className="text-3xl font-bold text-gray-900 mb-4">Open Positions</h2>
+              <p className="text-gray-600 max-w-2xl mx-auto">Browse our current openings and apply to the role that fits you best.</p>
+            </motion.div>
+
+            <div className="grid md:grid-cols-2 gap-6">
+              {[
+                { title: 'Executive Assistant (US Hours)', location: 'Remote • PH-based', type: 'Full-time', tags: ['Operations', 'Scheduling', 'Inbox'], link: '/candidate/signup' },
+                { title: 'Appointment Setter (Agency)', location: 'Remote • PH-based', type: 'Full-time', tags: ['Outbound', 'CRM', 'Email/SMS'], link: '/candidate/signup' },
+                { title: 'Customer Support Specialist', location: 'Remote • PH-based', type: 'Full-time', tags: ['Tickets', 'SLAs', 'Zendesk'], link: '/candidate/signup' },
+                { title: 'Project Coordinator', location: 'Remote • PH-based', type: 'Full-time', tags: ['Timelines', 'Docs', 'Asana'], link: '/candidate/signup' },
+              ].map((job, idx) => (
+                <motion.div key={idx}
+                  initial={{ opacity: 0, y: 20 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.4, delay: idx * 0.05 }}
+                  viewport={{ once: true }}
+                  className="bg-white rounded-2xl p-6 shadow-lg border border-gray-100 hover:shadow-xl transition"
+                >
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <h3 className="text-xl font-semibold text-gray-900">{job.title}</h3>
+                      <div className="text-sm text-gray-600 mt-1">{job.location} • {job.type}</div>
+                    </div>
+                    <Link to={job.link} className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700">Apply</Link>
+                  </div>
+                  <div className="flex flex-wrap gap-2 mt-4">
+                    {job.tags.map((t) => (
+                      <span key={t} className="px-3 py-1 text-xs bg-gray-100 text-gray-700 rounded-full">{t}</span>
+                    ))}
+                  </div>
+                </motion.div>
+              ))}
+            </div>
+          </div>
+        </section>
+
         {/* Footer with Legal Links */}
         <footer className="py-12 px-4 sm:px-6 lg:px-8 bg-gray-50 border-t border-gray-200">
           <div className="max-w-7xl mx-auto">

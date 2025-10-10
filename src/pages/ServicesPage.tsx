@@ -131,8 +131,8 @@ const ServicesPage = () => {
   ];
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 via-white to-blue-50">
-      {/* Header Section */}
+    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-blue-50">
+      {/* Header Section - align visual design with homepage */}
       <section className="pt-32 pb-20 px-4 sm:px-6 lg:px-8">
         <div className="max-w-7xl mx-auto">
           <motion.div
@@ -168,12 +168,12 @@ const ServicesPage = () => {
             ))}
           </motion.div>
 
-          {/* Services Grid */}
+          {/* Services Grid - match card styling from homepage sections */}
           <div className="grid lg:grid-cols-2 gap-8 mb-20">
             {services.map((service, index) => (
               <motion.div key={index} variants={fadeInUp}>
                 <MagneticCard>
-                  <GlassCard className={`p-8 rounded-3xl h-full ${service.glow}`}>
+                  <GlassCard className={`p-8 rounded-3xl h-full bg-white/80 backdrop-blur-xl border border-slate-200/60 shadow-xl ${service.glow}`}>
                     <div className={`w-16 h-16 bg-gradient-to-r ${service.color} rounded-2xl flex items-center justify-center mb-6 shadow-xl`}>
                       <service.icon className="w-8 h-8 text-white" />
                     </div>
@@ -202,7 +202,7 @@ const ServicesPage = () => {
             ))}
           </div>
 
-          {/* Process Section */}
+          {/* Process Section - use same palette */}
           <motion.div variants={fadeInUp} className="text-center mb-16">
             <h2 className="text-4xl font-bold text-gray-900 mb-6">Our Process</h2>
             <p className="text-xl text-gray-600 max-w-3xl mx-auto">
@@ -226,7 +226,7 @@ const ServicesPage = () => {
             ))}
           </div>
 
-          {/* CTA Section */}
+          {/* CTA Section - gradient like homepage CTAs */}
           <motion.div variants={fadeInUp} className="text-center">
             <GlassCard className="p-12 rounded-3xl bg-gradient-to-r from-blue-600 to-purple-600 text-white">
               <h2 className="text-4xl font-bold mb-6">Ready to Transform Your Business?</h2>
@@ -253,7 +253,7 @@ const ServicesPage = () => {
       </section>
 
       {/* Why Choose Us Section */}
-      <section className="py-20 px-4 sm:px-6 lg:px-8 bg-gray-50">
+      <section className="py-20 px-4 sm:px-6 lg:px-8 bg-gradient-to-br from-slate-50 via-white to-blue-50">
         <div className="max-w-7xl mx-auto">
           <motion.div variants={fadeInUp} className="text-center mb-16">
             <h2 className="text-4xl font-bold text-gray-900 mb-6">Why Choose Staffly Agency?</h2>

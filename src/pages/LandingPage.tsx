@@ -1,7 +1,6 @@
 import { motion } from 'framer-motion';
 import { Link, useLocation } from 'react-router-dom';
 import { ArrowRight, Users, Briefcase, Rocket, Star, Globe, Shield, Zap, Sparkles, MessageCircle, Check, ChevronDown, Crown } from 'lucide-react';
-import FloatingNavbar from '../components/FloatingNavbar';
 import FullScreenChatbot from '../components/FullScreenChatbot';
 import ScrollStack, { ScrollStackItem } from '../components/ScrollStack';
 import DarkVeil from '../components/DarkVeil';
@@ -174,16 +173,12 @@ const LandingPage = () => {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 via-blue-100 to-white">
-      {/* Floating Navbar */}
-      <FloatingNavbar />
-
       <div className="relative">
                 {/* Hero Section - Professional Design with White Background */}
         <section className="relative min-h-screen flex items-center justify-center overflow-hidden bg-gradient-to-br from-white via-blue-50 to-indigo-50">
-          {/* Subtle Background Elements */}
+          {/* Subtle Background Elements (no circular blur) */}
           <div className="absolute inset-0">
             <div className="absolute top-0 left-0 w-full h-full bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-blue-100/30 via-transparent to-transparent"></div>
-            <div className="absolute bottom-0 right-0 w-96 h-96 bg-gradient-to-tl from-purple-100/20 to-transparent rounded-full blur-3xl"></div>
           </div>
 
           <div className="container-wide relative z-15 pt-20 pb-10">
@@ -234,12 +229,19 @@ const LandingPage = () => {
 
                 {/* AI Chatbot - Centered Input Field */}
                 <motion.div
+                  id="chat"
                   variants={fadeInUp}
                   className="mb-12"
                 >
                   <div className="flex justify-center w-full">
-                    <div className="w-full max-w-6xl">
-                      <FullScreenChatbot autoOpen={openChatbot} />
+                    <div className="w-full max-w-6xl" style={{ 
+                      background: 'radial-gradient(ellipse 1000px 800px at 50% 50%, rgba(59, 130, 246, 0.3) 0%, rgba(37, 99, 235, 0.2) 40%, transparent 70%)',
+                      padding: '120px 0',
+                      filter: 'blur(0px)',
+                    }}>
+                      <div style={{ filter: 'blur(0px)' }}>
+                        <FullScreenChatbot autoOpen={openChatbot} />
+                      </div>
                     </div>
                   </div>
                 </motion.div>
